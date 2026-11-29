@@ -21,7 +21,7 @@ import type {
 	PsRemoteEventMessage,
 	PsRemoteLinkedConsole,
 } from '@app/types/electron';
-import {makeAutoObservable, runInAction} from 'mobx';
+import {makeAutoObservable, runInAction, toJS} from 'mobx';
 
 const FIRST_FRAME_TIMEOUT_MS = 30000;
 const SHARE_WATCH_MS = 1000;
@@ -157,7 +157,16 @@ class PsRemoteStore {
 			this.linkStep = 'linking';
 			this.linkError = null;
 		});
-		const result = await api.register({host: this.selectedHost, accountId: this.accountId, pin});
+		// IPC can't clone MobX proxies: send a plain copy of the host.
+		const host: PsRemoteDiscoveredHost = {...toJS(this.selectedHost)};
+		this.log(`link: registering with ${host.name || 'PS5'} at ${host.address}`);
+		let result: Awaited<ReturnType<typeof api.register>>;
+		try {
+			result = await api.register({host, accountId: this.accountId, pin});
+		} catch (error) {
+			this.log(`link: register call failed: ${String(error)}`);
+			result = {ok: false, code: 'ipc', message: `Erro interno ao vincular: ${String(error)}`};
+		}
 		runInAction(() => {
 			if (result.ok) {
 				this.linkedConsole = result.console;
