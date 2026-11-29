@@ -23,6 +23,16 @@ import type {
 } from '@app/types/electron';
 import {makeAutoObservable, runInAction, toJS} from 'mobx';
 
+/** What the PS5 means when it refuses a session (RP-Application-Reason), in words a player can act on. */
+const APP_REASON_MESSAGES: Record<string, string> = {
+	'80108b12':
+		'A Reprodução Remota está desligada no PS5. No PS5: Configurações → Sistema → Reprodução Remota → ative "Ativar Reprodução Remota" e tente de novo.',
+	'80108b10': 'Outro aparelho já está usando o Remote Play deste PS5.',
+	'80108b11': 'A versão do Remote Play do PS5 não é compatível. Atualize o PS5 e tente de novo.',
+	'80108b15': 'O Remote Play do PS5 travou. Reinicie o PS5 e tente de novo.',
+	'80108b09': 'O PS5 não reconhece mais este PC. Clique com o botão direito no botão do PS5 e vincule de novo.',
+};
+
 const FIRST_FRAME_TIMEOUT_MS = 30000;
 const SHARE_WATCH_MS = 1000;
 const LOG_UPLOAD_BYTES = 300 * 1024;
@@ -293,10 +303,13 @@ class PsRemoteStore {
 			this.fail(String(event.message ?? 'Erro no PS5'), `helper error ${String(event.code)}`);
 		} else if (event.event === 'quit' && this.phase !== 'stopping') {
 			const reason = String(event.reason ?? '');
-			const friendly = /in use/i.test(reason)
-				? 'Outro aparelho já está usando o Remote Play deste PS5.'
-				: `O PS5 encerrou a conexão (${reason}).`;
-			this.fail(friendly, `helper quit: ${reason} ${String(event.detail ?? '')}`);
+			const appReason = String(event.appReason ?? '').toLowerCase();
+			const friendly =
+				APP_REASON_MESSAGES[appReason] ??
+				(/in use/i.test(reason)
+					? APP_REASON_MESSAGES['80108b10']
+					: `O PS5 encerrou a conexão (${reason}${appReason ? `, código ${appReason}` : ''}).`);
+			this.fail(friendly, `helper quit: ${reason} app=${appReason || '-'} ${String(event.detail ?? '')}`);
 		}
 	}
 

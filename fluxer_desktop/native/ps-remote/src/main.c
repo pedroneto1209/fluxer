@@ -150,9 +150,17 @@ static void emit_error(const char *code, const char *message)
 	emit_json(buf);
 }
 
+// Last "Reported Application Reason" chiaki logged: the PS5's own reason for refusing a session
+// (e.g. 0x80108b12 = Remote Play is off in the console settings). Sent with the quit event.
+static volatile unsigned g_app_reason = 0;
+
 static void log_cb(ChiakiLogLevel level, const char *msg, void *user)
 {
 	(void)user;
+	const char *tag = strstr(msg, "Application Reason: ");
+	unsigned reason = 0;
+	if(tag && sscanf(tag + strlen("Application Reason: "), "%x", &reason) == 1)
+		g_app_reason = reason;
 	fprintf(stderr, "[%c] %s\n", chiaki_log_level_char(level), msg);
 	fflush(stderr);
 }
@@ -572,6 +580,8 @@ static void event_cb(ChiakiEvent *event, void *user)
 			json_str(buf, sizeof(buf), chiaki_quit_reason_string(event->quit.reason));
 			json_append(buf, sizeof(buf), ",\"code\":%d,\"detail\":", (int)event->quit.reason);
 			json_str(buf, sizeof(buf), event->quit.reason_str ? event->quit.reason_str : "");
+			if(g_app_reason)
+				json_append(buf, sizeof(buf), ",\"appReason\":\"%08x\"", g_app_reason);
 			json_append(buf, sizeof(buf), "}");
 			emit_json(buf);
 			g_session_quit = true;

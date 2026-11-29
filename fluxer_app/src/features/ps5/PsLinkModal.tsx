@@ -108,7 +108,7 @@ const PsLinkModal: React.FC = observer(() => {
 		case 'done':
 			body = (
 				<Modal.Description>
-					{`${store.linkedConsole?.name ?? 'PS5'} vinculado! Agora é só clicar no botão do PS5 na call para transmitir.`}
+					{`${store.linkedConsole?.name ?? 'PS5'} vinculado! Confira se a Reprodução Remota está ativada no PS5 (Configurações → Sistema → Reprodução Remota) e depois é só clicar no botão do PS5 na call para transmitir.`}
 				</Modal.Description>
 			);
 			footer = (
