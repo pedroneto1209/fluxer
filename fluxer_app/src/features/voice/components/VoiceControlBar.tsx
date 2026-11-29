@@ -9,6 +9,7 @@ import {SoundType} from '@app/features/notification/utils/SoundUtils';
 import Permission from '@app/features/permissions/state/Permission';
 import NativePermission from '@app/features/permissions/system/state/NativePermission';
 import {Logger} from '@app/features/platform/utils/AppLogger';
+import {PsControlBarButton} from '@app/features/ps5/PsControlBarButton';
 import {MenuGroup} from '@app/features/ui/action_menu/MenuGroup';
 import {MenuItem} from '@app/features/ui/action_menu/MenuItem';
 import * as ContextMenuCommands from '@app/features/ui/commands/ContextMenuCommands';
@@ -814,6 +815,7 @@ const VoiceControlBarInner = observer(function VoiceControlBarInner() {
 				</Tooltip>
 			</div>
 			<MusicControlBarButton data-flx="voice.voice-control-bar.voice-control-bar-inner.music-control-bar-button" />
+			<PsControlBarButton />
 			<div
 				className={styles.buttonContainer}
 				data-flx="voice.voice-control-bar.voice-control-bar-inner.button-container--2"

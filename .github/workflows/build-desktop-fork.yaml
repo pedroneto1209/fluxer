@@ -15,6 +15,7 @@ on:
   push:
     tags:
       - "v*"
+      - "test-v*"
 
 permissions:
   contents: read
@@ -44,7 +45,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
+          # test-v<version> tags publish a prerelease: only people who install it by hand get it,
+          # because installed apps update from the latest full release.
+          version="${GITHUB_REF_NAME#test-}"
+          version="${version#v}"
           if ! [[ "$version" =~ ^[0-9]{4}\.[1-9][0-9]{2,3}\.(0|[1-9][0-9]{0,5})$ ]]; then
             echo "::error::Tag $GITHUB_REF_NAME is not v<YYYY>.<MDD>.<HHMMSS> without leading zeroes"
             exit 1
@@ -153,11 +157,20 @@ jobs:
           retention-days: 1
           compression-level: 0
 
+  ps_remote:
+    name: Build PS5 helper
+    needs:
+      - meta
+    uses: ./.github/workflows/build-ps-remote.yaml
+    with:
+      ref: ${{ needs.meta.outputs.source_sha }}
+
   build_windows:
     name: Build Windows (x64)
     needs:
       - meta
       - shared_assets
+      - ps_remote
     runs-on: windows-2025
     timeout-minutes: 180
     env:
@@ -288,6 +301,12 @@ jobs:
           cargo run --locked --quiet --manifest-path ${{ github.workspace }}/_ci/tools/ci/Cargo.toml -- build-desktop
           --step install_velopack_cli
 
+      - name: Download PS5 helper
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ps-remote-windows-x64
+          path: source/fluxer_desktop/build_resources/win/ps-remote
+
       - name: Build Electron app
         working-directory: ${{ env.WORKDIR }}/fluxer_desktop
         env:
@@ -384,8 +403,16 @@ jobs:
           VERSION: ${{ needs.meta.outputs.version }}
         run: |
           set -euo pipefail
-          gh release create "$GITHUB_REF_NAME" release-assets/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "Fluxer $VERSION (fork)" \
-            --notes "Unsigned Windows x64 build of ${GITHUB_SHA::12}. Run Fluxer-Setup.exe to install; installed copies update themselves from this repository's latest release." \
-            --latest
+          if [[ "$GITHUB_REF_NAME" == test-* ]]; then
+            gh release create "$GITHUB_REF_NAME" release-assets/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Fluxer $VERSION (TEST build)" \
+              --notes "Test build of ${GITHUB_SHA::12} for a few people. Not offered as an update; install Fluxer-Setup.exe by hand." \
+              --prerelease --latest=false
+          else
+            gh release create "$GITHUB_REF_NAME" release-assets/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Fluxer $VERSION (fork)" \
+              --notes "Unsigned Windows x64 build of ${GITHUB_SHA::12}. Run Fluxer-Setup.exe to install; installed copies update themselves from this repository's latest release." \
+              --latest
+          fi

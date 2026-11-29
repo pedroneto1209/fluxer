@@ -65,7 +65,7 @@ import {
 	LocalAudioTrack,
 	type LocalParticipant,
 	type LocalTrackPublication,
-	type LocalVideoTrack,
+	LocalVideoTrack,
 	type Room,
 	type ScreenShareCaptureOptions,
 	Track,
@@ -366,6 +366,17 @@ export class VoiceEngineV2AppScreenShareLiveKitFlows {
 		createdTracks: Array<LocalAudioTrack | LocalVideoTrack>,
 	): Promise<{videoTrack: LocalVideoTrack; audioTrack: LocalAudioTrack | undefined}> {
 		assert.ok(createdTracks);
+		if (options?.customTracks) {
+			// userProvidedTrack=true: LiveKit must not restart or re-acquire these tracks.
+			const videoTrack = new LocalVideoTrack(options.customTracks.video, undefined, true);
+			createdTracks.push(videoTrack);
+			let customAudio: LocalAudioTrack | undefined;
+			if (options.customTracks.audio) {
+				customAudio = new LocalAudioTrack(options.customTracks.audio, undefined, true);
+				createdTracks.push(customAudio);
+			}
+			return {videoTrack, audioTrack: customAudio};
+		}
 		const {videoDeviceId, audioDeviceId, resolution} = options || {};
 		await ensureNativeCameraPermissionForDeviceShare('start');
 		if (audioDeviceId !== undefined) {

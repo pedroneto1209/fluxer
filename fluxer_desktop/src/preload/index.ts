@@ -5,6 +5,7 @@ import {BUILD_CHANNEL} from '@electron/common/BuildChannel';
 import {DESKTOP_PREBOOT_THEME_CHANNEL, LOCAL_DEVELOPMENT_INSTANCE_URL} from '@electron/common/Constants';
 import {IS_OFFLINE_BUILD} from '@electron/common/OfflineBuild';
 import {readExactPlainRecord} from '@electron/common/PlainRecord';
+import type {PsRemoteApi} from '@electron/common/PsRemoteTypes';
 import type {
 	AppMetricsSnapshot,
 	ClipboardWriteFileOptions,
@@ -816,6 +817,7 @@ const api: ElectronAPI = {
 			return () => ipcRenderer.removeListener('native-audio:end', handler);
 		},
 	},
+	psRemote: createPsRemotePreloadApi(),
 	nativeScreenCapture: {
 		onLifecycleEvent: (callback: (message: NativeScreenCaptureLifecycleMessage) => void): (() => void) => {
 			const handler = (_event: Electron.IpcRendererEvent, message: unknown): void => {
@@ -916,3 +918,31 @@ ipcRenderer.on('spellcheck-engine-resolved', (_event, info: SpellcheckResolvedEn
 });
 
 contextBridge.exposeInMainWorld('electron', api);
+
+function createPsRemotePreloadApi(): PsRemoteApi {
+	const listen =
+		<T>(channel: string) =>
+		(callback: (message: T) => void): (() => void) => {
+			const handler = (_event: Electron.IpcRendererEvent, message: T): void => callback(message);
+			ipcRenderer.on(channel, handler);
+			return () => ipcRenderer.removeListener(channel, handler);
+		};
+	return {
+		getState: () => ipcRenderer.invoke('ps-remote:get-state'),
+		discover: () => ipcRenderer.invoke('ps-remote:discover'),
+		psnLogin: () => ipcRenderer.invoke('ps-remote:psn-login'),
+		register: (options) => ipcRenderer.invoke('ps-remote:register', options),
+		forget: () => ipcRenderer.invoke('ps-remote:forget'),
+		start: (options) => ipcRenderer.invoke('ps-remote:start', options),
+		stop: (sessionId) => ipcRenderer.invoke('ps-remote:stop', sessionId),
+		requestKeyframe: (sessionId) => ipcRenderer.invoke('ps-remote:idr', sessionId),
+		log: (line) => ipcRenderer.invoke('ps-remote:log', line),
+		readLog: () => ipcRenderer.invoke('ps-remote:read-log'),
+		showLogFile: () => ipcRenderer.invoke('ps-remote:show-log'),
+		onEvent: listen('ps-remote:event'),
+		onVideo: listen('ps-remote:video'),
+		onAudioHeader: listen('ps-remote:audio-header'),
+		onAudio: listen('ps-remote:audio'),
+		onEnd: listen('ps-remote:end'),
+	};
+}

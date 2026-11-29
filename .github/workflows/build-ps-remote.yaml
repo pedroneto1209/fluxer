@@ -1,0 +1,95 @@
+name: build ps-remote helper
+
+# Builds fluxer-ps-remote.exe (PlayStation Remote Play helper, chiaki-ng based) for
+# Windows x64 with MSYS2 UCRT64 and uploads it with the DLLs it needs as the
+# artifact `ps-remote-windows-x64`. The desktop fork build calls this workflow and
+# bundles the result under resources/ps-remote.
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ps-remote (Windows x64)
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Disable autocrlf
+        shell: pwsh
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
+
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.ref }}
+          sparse-checkout: fluxer_desktop/native/ps-remote
+
+      - name: Set up MSYS2
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: UCRT64
+          update: true
+          install: git
+          pacboy: >-
+            cc:p
+            cmake:p
+            ninja:p
+            pkgconf:p
+            openssl:p
+            opus:p
+            json-c:p
+            libevent:p
+            miniupnpc:p
+            protobuf:p
+            python:p
+            python-protobuf:p
+
+      - name: Fetch chiaki-ng
+        working-directory: fluxer_desktop/native/ps-remote
+        run: ./scripts/fetch-chiaki.sh
+
+      - name: Configure
+        working-directory: fluxer_desktop/native/ps-remote
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        working-directory: fluxer_desktop/native/ps-remote
+        run: cmake --build build --target fluxer-ps-remote
+
+      - name: Collect exe and DLLs
+        working-directory: fluxer_desktop/native/ps-remote
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/ps-remote-out"
+          mkdir -p "$out"
+          cp build/fluxer-ps-remote.exe "$out/"
+          # Copy every DLL from the MSYS2 prefix that the exe needs (ldd follows the whole tree).
+          ldd build/fluxer-ps-remote.exe | awk '{print $3}' | grep -i '^/ucrt64/' | sort -u | while read -r dll; do
+            cp "$dll" "$out/"
+          done
+          cp chiaki-ng/COPYING "$out/chiaki-ng-COPYING.txt"
+          ls -la "$out"
+          # Smoke test: the helper must start and answer (no console on the runner's network, so no hosts).
+          "$out/fluxer-ps-remote.exe" discover --timeout 1 | od -c | head -5
+
+      - name: Upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ps-remote-windows-x64
+          path: ps-remote-out
+          if-no-files-found: error
+          retention-days: 7

@@ -54,6 +54,7 @@ import type {
 export type * from '@fluxer/desktop_ipc/src/DesktopBridgeTypes';
 
 import type {BuildChannel} from '@electron/common/BuildChannel';
+import type {PsRemoteApi} from '@electron/common/PsRemoteTypes';
 import type {DesktopAccountStorageAPI} from '@fluxer/desktop_ipc/src/AccountContract';
 import type {DesktopHandoffAPI} from '@fluxer/desktop_ipc/src/BrowserHandoffContract';
 import type {DesktopCapabilityManifest} from '@fluxer/desktop_ipc/src/CapabilityManifest';
@@ -372,6 +373,7 @@ export interface ElectronAPI {
 	) => Promise<RegistrationResponseJSON>;
 	virtmic: VirtmicApi;
 	nativeAudio: NativeAudioApi;
+	psRemote: PsRemoteApi;
 	nativeScreenCapture: NativeScreenCaptureApi;
 	voiceEngine: VoiceEngineV2BridgeHardwareEncoderApi;
 	getDesktopSources: (

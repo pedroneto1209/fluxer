@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 const {execFile} = require('node:child_process');
-const {readFileSync} = require('node:fs');
+const {existsSync, readFileSync} = require('node:fs');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -1708,6 +1708,10 @@ module.exports = {
 		},
 		...(buildChannel === 'development' && targetPlatform === 'darwin'
 			? [{from: `build_resources/${iconDir}/_compiled/Assets.car`, to: 'Assets.car'}]
+			: []),
+		// PS5 Remote Play helper (fork). CI drops it into build_resources/win/ps-remote/.
+		...(targetPlatform === 'win32' && existsSync(path.join(__dirname, 'build_resources/win/ps-remote'))
+			? [{from: 'build_resources/win/ps-remote/', to: 'ps-remote', filter: ['**/*']}]
 			: []),
 	],
 	asar: {

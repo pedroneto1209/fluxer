@@ -58,6 +58,8 @@ export interface DeviceScreenShareCaptureOptions {
 	resolution?: ScreenShareCaptureOptions['resolution'];
 	sendUpdate?: boolean;
 	playSound?: boolean;
+	/** Ready-made tracks to share instead of capturing a device (PS5 Remote Play). */
+	customTracks?: {video: MediaStreamTrack; audio?: MediaStreamTrack};
 }
 
 export interface CapturedScreenShareTracks {

@@ -9,3 +9,8 @@
 /native/win-game-capture/fluxer-vulkan-layer.*.json
 
 /src/common/BuildChannel.ts
+
+# PS5 helper, built by CI (.github/workflows/build-ps-remote.yaml)
+/build_resources/win/ps-remote/
+/native/ps-remote/chiaki-ng/
+/native/ps-remote/build/

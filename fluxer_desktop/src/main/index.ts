@@ -89,6 +89,7 @@ import {
 	setSecondInstanceSink,
 } from '@electron/main/ModuleBootHandoff';
 import {cleanupNativeAudio, registerNativeAudioHandlers} from '@electron/main/NativeAudio';
+import {cleanupPsRemote, registerPsRemoteHandlers} from '@electron/main/PsRemote';
 import {
 	cleanupNativeHardwareEncoderHandlers,
 	registerNativeHardwareEncoderHandlers,
@@ -529,6 +530,11 @@ if (launchConfigurationError) {
 					log.error('[Init] Failed to register native audio handlers:', error);
 				}
 				try {
+					runStartupPhase('ps-remote-handlers', registerPsRemoteHandlers);
+				} catch (error: unknown) {
+					log.error('[Init] Failed to register PS Remote handlers:', error);
+				}
+				try {
 					runStartupPhase('vulkan-layer-cleanup', removeFluxerVulkanLayerRegistrations);
 				} catch (error: unknown) {
 					log.error('[Init] Failed to remove stale Vulkan layer registrations:', error);
@@ -685,6 +691,7 @@ if (launchConfigurationError) {
 			cleanupIpcHandlers({quitting: true});
 			cleanupGlobalShortcuts();
 			cleanupNativeAudio();
+			cleanupPsRemote();
 			cleanupNativeHardwareEncoderHandlers();
 			cleanupVirtmic();
 			destroyDesktopTray();

@@ -934,6 +934,33 @@ export async function startConfiguredDeviceScreenShare(videoDeviceId: string): P
 	});
 }
 
+/**
+ * Shares ready-made tracks (PS5 Remote Play) through the device-share path, so the call sees a
+ * normal screen share and the usual stop button ends it.
+ */
+export async function startConfiguredCustomTrackScreenShare(tracks: {
+	video: MediaStreamTrack;
+	audio?: MediaStreamTrack;
+}): Promise<boolean> {
+	return scheduleConfiguredScreenShareMutation(async () => {
+		const {publishOptions} = await getConfiguredScreenShareOptions({
+			shareContext: 'device',
+			displayShareEnvironment: 'desktop-custom',
+		});
+		try {
+			await MediaEngine.startDeviceScreenShare({customTracks: tracks}, publishOptions);
+		} catch (error) {
+			logger.error('Failed to start custom track screen share', {error});
+		}
+		const didStart = didScreenShareStart();
+		if (didStart) {
+			ActiveScreenShareSource.setPublishedSource('device', null);
+			ActiveScreenShareSource.setSourceDimensions(null);
+		}
+		return didStart;
+	});
+}
+
 export async function switchConfiguredDeviceScreenShare(videoDeviceId: string): Promise<boolean> {
 	return scheduleConfiguredScreenShareMutation(async () => {
 		const {captureOptions, publishOptions} = await getConfiguredScreenShareOptions({
