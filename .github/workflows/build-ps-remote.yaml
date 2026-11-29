@@ -68,7 +68,7 @@ jobs:
 
       - name: Build
         working-directory: fluxer_desktop/native/ps-remote
-        run: cmake --build build --target fluxer-ps-remote
+        run: cmake --build build --target fluxer-ps-remote -- -k 0
 
       - name: Collect exe and DLLs
         working-directory: fluxer_desktop/native/ps-remote
