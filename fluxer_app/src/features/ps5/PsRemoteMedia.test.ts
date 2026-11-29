@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {avcCodecString, scanAnnexB} from '@app/features/ps5/PsRemoteMedia';
+import {avcCodecString, extractParameterSets, scanAnnexB} from '@app/features/ps5/PsRemoteMedia';
 import {describe, expect, it} from 'vitest';
 
 describe('scanAnnexB', () => {
@@ -38,5 +38,20 @@ describe('scanAnnexB', () => {
 		const {types, sps} = scanAnnexB(new Uint8Array([0, 0, 0, 1, 0x41, 0x9a, 0x02]));
 		expect([...types]).toEqual([1]);
 		expect(sps).toBeNull();
+	});
+});
+
+describe('extractParameterSets', () => {
+	it('keeps only the SPS and PPS units, with their start codes', () => {
+		const sps = [0, 0, 0, 1, 0x67, 0x4d, 0x40, 0x32, 0xaa];
+		const pps = [0, 0, 1, 0x68, 0xee, 0x3c];
+		const sei = [0, 0, 0, 1, 0x06, 0x05, 0x01];
+		const idr = [0, 0, 0, 1, 0x65, 0x88, 0x84];
+		const out = extractParameterSets(new Uint8Array([...sps, ...pps, ...sei, ...idr]));
+		expect(out && [...out]).toEqual([...sps, ...pps]);
+	});
+
+	it('returns null for a frame without parameter sets', () => {
+		expect(extractParameterSets(new Uint8Array([0, 0, 0, 1, 0x41, 0x9a]))).toBeNull();
 	});
 });

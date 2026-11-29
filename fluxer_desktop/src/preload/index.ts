@@ -936,6 +936,7 @@ function createPsRemotePreloadApi(): PsRemoteApi {
 		start: (options) => ipcRenderer.invoke('ps-remote:start', options),
 		stop: (sessionId) => ipcRenderer.invoke('ps-remote:stop', sessionId),
 		requestKeyframe: (sessionId) => ipcRenderer.invoke('ps-remote:idr', sessionId),
+		readVideoSample: () => ipcRenderer.invoke('ps-remote:read-sample'),
 		log: (line) => ipcRenderer.invoke('ps-remote:log', line),
 		readLog: () => ipcRenderer.invoke('ps-remote:read-log'),
 		showLogFile: () => ipcRenderer.invoke('ps-remote:show-log'),

@@ -71,6 +71,44 @@ function logPath(): string {
 	return path.join(app.getPath('logs'), LOG_FILE);
 }
 
+/** The first seconds of the last stream's raw H.264, as [u32 LE length][access unit]... (no audio, no keys). */
+const SAMPLE_FILE = 'ps-remote-sample.bin';
+const SAMPLE_MAX_BYTES = 2.5 * 1024 * 1024;
+
+function samplePath(): string {
+	return path.join(app.getPath('logs'), SAMPLE_FILE);
+}
+
+class VideoSampleRecorder {
+	private readonly parts: Array<Buffer> = [];
+	private size = 0;
+	private saved = false;
+
+	add(accessUnit: Buffer): void {
+		if (this.saved) return;
+		if (this.size + 4 + accessUnit.length > SAMPLE_MAX_BYTES) {
+			this.save();
+			return;
+		}
+		const header = Buffer.alloc(4);
+		header.writeUInt32LE(accessUnit.length, 0);
+		this.parts.push(header, Buffer.from(accessUnit));
+		this.size += 4 + accessUnit.length;
+	}
+
+	save(): void {
+		if (this.saved || this.size === 0) return;
+		this.saved = true;
+		try {
+			fs.writeFileSync(samplePath(), Buffer.concat(this.parts));
+			psLog(`video sample saved: ${this.size} bytes`);
+		} catch (error) {
+			psLog(`video sample save failed: ${String(error)}`);
+		}
+		this.parts.length = 0;
+	}
+}
+
 export function psLog(line: string): void {
 	try {
 		const file = logPath();
@@ -431,6 +469,7 @@ async function startStream(
 	sessions.set(session.id, session);
 	let videoFrames = 0;
 	let lostTotal = 0;
+	const sample = new VideoSampleRecorder();
 	const statsTimer = setInterval(() => {
 		psLog(`stream stats: ${videoFrames} video frames in 30 s, ${lostTotal} lost so far`);
 		videoFrames = 0;
@@ -455,6 +494,7 @@ async function startStream(
 				videoFrames++;
 				lostTotal += framesLost;
 				const data = payload.subarray(5);
+				sample.add(data);
 				send('ps-remote:video', {
 					sessionId: session.id,
 					framesLost,
@@ -485,6 +525,7 @@ async function startStream(
 	child.stdout.on('data', (chunk: Buffer) => reader.push(chunk));
 	child.on('close', (code) => {
 		clearInterval(statsTimer);
+		sample.save();
 		sessions.delete(session.id);
 		psLog(`stream ended, exit ${code}${session.stopping ? ' (stopped by user)' : ''}`);
 		send('ps-remote:end', {sessionId: session.id, exitCode: code, reason: session.stopping ? 'stopped' : 'exited'});
@@ -546,6 +587,14 @@ export function registerPsRemoteHandlers(): void {
 		if (typeof line === 'string') psLog(`app ${line.slice(0, 2000)}`);
 	});
 	ipcMain.handle('ps-remote:read-log', () => readLogTail(400 * 1024));
+	ipcMain.handle('ps-remote:read-sample', () => {
+		try {
+			const data = fs.readFileSync(samplePath());
+			return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+		} catch {
+			return null;
+		}
+	});
 	ipcMain.handle('ps-remote:show-log', () => {
 		if (!fs.existsSync(logPath())) psLog('log file created');
 		shell.showItemInFolder(logPath());
@@ -565,6 +614,7 @@ export function cleanupPsRemote(): void {
 		'idr',
 		'log',
 		'read-log',
+		'read-sample',
 		'show-log',
 	]) {
 		ipcMain.removeHandler(`ps-remote:${channel}`);

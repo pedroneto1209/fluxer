@@ -85,6 +85,8 @@ export interface PsRemoteApi {
 	requestKeyframe: (sessionId: string) => Promise<void>;
 	log: (line: string) => Promise<void>;
 	readLog: () => Promise<string>;
+	/** Raw H.264 of the last stream's first seconds ([u32 LE length][access unit]...), or null. */
+	readVideoSample: () => Promise<ArrayBuffer | null>;
 	showLogFile: () => Promise<void>;
 	onEvent: (callback: (message: PsRemoteEventMessage) => void) => () => void;
 	onVideo: (callback: (message: PsRemoteVideoMessage) => void) => () => void;

@@ -36,6 +36,7 @@ const APP_REASON_MESSAGES: Record<string, string> = {
 const FIRST_FRAME_TIMEOUT_MS = 30000;
 const SHARE_WATCH_MS = 1000;
 const LOG_UPLOAD_BYTES = 300 * 1024;
+const SAMPLE_PART_BYTES = 340 * 1024;
 
 export type PsRemotePhase = 'idle' | 'starting' | 'live' | 'stopping';
 export type PsLinkStep = 'closed' | 'searching' | 'pick' | 'signIn' | 'pin' | 'linking' | 'done';
@@ -64,19 +65,22 @@ class PsRemoteStore {
 	private watchTimer: ReturnType<typeof setInterval> | null = null;
 	private unsubscribe: Array<() => void> = [];
 	private sharePublished = false;
+	/** Bumped by every start(), so a finished attempt's leftover awaits and timers can't touch a newer one. */
+	private attempt = 0;
 
 	constructor() {
-		makeAutoObservable<this, 'accountId' | 'sessionId' | 'media' | 'watchTimer' | 'unsubscribe' | 'sharePublished'>(
+		makeAutoObservable<
 			this,
-			{
-				accountId: false,
-				sessionId: false,
-				media: false,
-				watchTimer: false,
-				unsubscribe: false,
-				sharePublished: false,
-			},
-		);
+			'accountId' | 'sessionId' | 'media' | 'watchTimer' | 'unsubscribe' | 'sharePublished' | 'attempt'
+		>(this, {
+			accountId: false,
+			sessionId: false,
+			media: false,
+			watchTimer: false,
+			unsubscribe: false,
+			sharePublished: false,
+			attempt: false,
+		});
 	}
 
 	private log(line: string): void {
@@ -198,9 +202,9 @@ class PsRemoteStore {
 
 	// ------------------------------------------------------------ streaming
 
-	/** Re-reads the phase after an await (it may have changed meanwhile). */
-	private isStarting(): boolean {
-		return this.phase === 'starting';
+	/** After an await: is this still the attempt in progress (not stopped, failed or replaced)? */
+	private isCurrentStart(attempt: number): boolean {
+		return this.attempt === attempt && this.phase === 'starting';
 	}
 
 	async start(): Promise<void> {
@@ -210,6 +214,7 @@ class PsRemoteStore {
 			this.openLink();
 			return;
 		}
+		const attempt = ++this.attempt;
 		runInAction(() => {
 			this.phase = 'starting';
 			this.statusText = 'Procurando o PS5…';
@@ -218,10 +223,10 @@ class PsRemoteStore {
 
 		const result = await api.start({resolution: 1080, fps: 60});
 		if (!result.ok) {
-			this.fail(result.message, `start failed (${result.code})`);
+			if (this.isCurrentStart(attempt)) this.fail(result.message, `start failed (${result.code})`);
 			return;
 		}
-		if (!this.isStarting()) {
+		if (!this.isCurrentStart(attempt)) {
 			// Cancelled while the console was being located.
 			void api.stop(result.sessionId);
 			return;
@@ -239,7 +244,9 @@ class PsRemoteStore {
 			this.media = new PsRemoteMedia(api, result.sessionId, {
 				log: (line) => this.log(line),
 				onFirstFrame: () => firstFrame(),
-				onFatal: (reason) => this.fail(reason, `media fatal: ${reason}`),
+				onFatal: (reason) => {
+					if (this.attempt === attempt) this.fail(reason, `media fatal: ${reason}`, {withSample: true});
+				},
 			});
 		} catch (error) {
 			this.fail('Este PC não consegue decodificar o vídeo do PS5.', `media init: ${String(error)}`);
@@ -250,13 +257,18 @@ class PsRemoteStore {
 			api.onEnd((message) => this.onHelperEnd(message)),
 		);
 
+		let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
 		const timedOut = await Promise.race([
 			firstFramePromise.then(() => false),
-			new Promise<boolean>((resolve) => setTimeout(() => resolve(true), FIRST_FRAME_TIMEOUT_MS)),
+			new Promise<boolean>((resolve) => {
+				timeoutTimer = setTimeout(() => resolve(true), FIRST_FRAME_TIMEOUT_MS);
+			}),
 		]);
-		if (!this.isStarting()) return;
+		clearTimeout(timeoutTimer);
+		if (!this.isCurrentStart(attempt)) return;
 		if (timedOut) {
-			this.fail('O PS5 conectou, mas nenhuma imagem chegou.', 'no video frame within 30 s');
+			this.log(`no picture: ${this.media?.stats() ?? 'no media'}`);
+			this.fail('O PS5 conectou, mas nenhuma imagem chegou.', 'no video frame within 30 s', {withSample: true});
 			return;
 		}
 
@@ -266,6 +278,7 @@ class PsRemoteStore {
 		const media = this.media;
 		if (!media) return;
 		const started = await startConfiguredCustomTrackScreenShare({video: media.videoTrack, audio: media.audioTrack});
+		if (!this.isCurrentStart(attempt)) return;
 		if (!started) {
 			this.fail('Não foi possível compartilhar o PS5 na call.', 'screen share publish failed');
 			return;
@@ -351,7 +364,7 @@ class PsRemoteStore {
 		});
 	}
 
-	private fail(userMessage: string, logLine: string): void {
+	private fail(userMessage: string, logLine: string, options: {withSample?: boolean} = {}): void {
 		if (this.phase === 'idle' && !this.sessionId) {
 			ToastCommands.error(`PS5: ${userMessage}`);
 			void this.uploadLog(logLine);
@@ -363,7 +376,46 @@ class PsRemoteStore {
 		});
 		this.log(`fail: ${logLine}`);
 		ToastCommands.error(`PS5: ${userMessage}`);
-		void this.teardown().then(() => this.uploadLog(logLine));
+		void this.teardown().then(async () => {
+			await this.uploadLog(logLine);
+			if (options.withSample) await this.uploadVideoSample(logLine);
+		});
+	}
+
+	/**
+	 * Sends the first seconds of the PS5's raw video (saved by the desktop app) in a few reports,
+	 * so the exact stream can be replayed by the developer. Only video: no audio, no keys.
+	 */
+	private async uploadVideoSample(reason: string): Promise<void> {
+		const api = getPsRemoteApi();
+		if (!api) return;
+		try {
+			const sample = await api.readVideoSample();
+			if (!sample || sample.byteLength === 0) return;
+			const bytes = new Uint8Array(sample);
+			const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+			const parts = Math.ceil(bytes.byteLength / SAMPLE_PART_BYTES);
+			for (let part = 0; part < parts; part++) {
+				const chunk = bytes.subarray(part * SAMPLE_PART_BYTES, (part + 1) * SAMPLE_PART_BYTES);
+				let binary = '';
+				for (let i = 0; i < chunk.length; i += 0x8000) {
+					binary += String.fromCharCode(...chunk.subarray(i, i + 0x8000));
+				}
+				await sendVoiceDropReport({
+					kind: 'ps5-video-sample',
+					reason,
+					build: Config.PUBLIC_BUILD_VERSION,
+					sampleId: id,
+					part,
+					parts,
+					totalBytes: bytes.byteLength,
+					data: btoa(binary),
+				});
+			}
+			this.log(`video sample uploaded (${bytes.byteLength} bytes in ${parts} parts, id ${id})`);
+		} catch (error) {
+			this.log(`video sample upload failed: ${String(error)}`);
+		}
 	}
 
 	/** Sends ps-remote.log to the server's diagnostics folder (same place as call-drop reports). */
